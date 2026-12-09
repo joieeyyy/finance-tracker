@@ -798,7 +798,7 @@ async function startData(){
   const db=makeDb(SB.c);S.db=db;S.canScan=true;S.months={};
   db.doc('fin/config').onSnapshot(s=>{if(s.exists)S.cfg={...clone(DEF),...clone(s.data())}});
   db.collection('months').onSnapshot(s=>{S.months={};s.docs.forEach(d=>S.months[d.id]=clone(d.data()))});
-  try{await db.loadAll();S.state='ok'}catch(e){S.state='nodb';S.err='Your data couldn’t load. Check your internet and try again.'}
+  try{await db.loadAll();S.state='ok'}catch(e){S.state='nodb';S.err='Your data couldn’t load. '+((e&&(e.message||e.code))?'Details: '+(e.code?e.code+' ':'')+(e.message||''):'Check your internet and try again.')}
   render();
 }
 (async()=>{

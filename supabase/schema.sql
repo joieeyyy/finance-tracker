@@ -16,3 +16,6 @@ create policy "read own"   on public.docs for select using (auth.uid() = user_id
 create policy "insert own" on public.docs for insert with check (auth.uid() = user_id);
 create policy "update own" on public.docs for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "delete own" on public.docs for delete using (auth.uid() = user_id);
+
+-- Let signed-in users use the table (the rules above still limit them to their own rows).
+grant select, insert, update, delete on public.docs to authenticated;
