@@ -1,0 +1,13 @@
+{
+  "name": "Finance tracker",
+  "short_name": "Finance",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F8FC",
+  "theme_color": "#4A7FB0",
+  "icons": [
+    { "src": "/api/icon?s=192", "sizes": "192x192", "type": "image/png" },
+    { "src": "/api/icon?s=512", "sizes": "512x512", "type": "image/png" },
+    { "src": "/api/icon?s=512", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
