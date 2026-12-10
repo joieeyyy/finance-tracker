@@ -395,6 +395,7 @@ function vSettings(){
   return `<div class="card"><h2>Appearance</h2><div class="seg s3">${['light','dark','system'].map(t=>`<button class="${th===t?'on':''}" data-a="theme" data-v="${t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div></div>
   <div class="card"><h2>Budgets and categories</h2><button class="btn full" data-a="budgets">Edit everyday budgets</button><div style="height:8px"></div><button class="btn full" data-a="events">Trips and events</button><div style="height:8px"></div><button class="btn full" data-a="incplan">Income sources and expected pay</button><div style="height:8px"></div><button class="btn full" data-a="savplan">Savings target</button></div>
   <div class="card"><h2>Your data</h2><div class="small muted" style="margin-bottom:10px">Download every entry and bill as a CSV you can open in Sheets or Excel.</div><button class="btn full" data-a="csv">Export CSV</button><div style="height:8px"></div><button class="btn full" data-a="backup">Download full backup</button><div style="height:8px"></div><button class="btn full" data-a="importpick">Import backup</button><div class="small muted" style="margin-top:6px">Importing replaces any month that’s in the file.</div></div>
+  <div class="card"><h2>Bill reminders</h2>${pushCard()}</div>
   <div class="card"><h2>Account</h2><div class="small muted" style="margin-bottom:10px">${esc(SB.user&&SB.user.email||'')}</div><button class="btn full" data-a="signout">Sign out</button></div>`;
 }
 
@@ -703,6 +704,41 @@ function saveMulti(){
   S.multi=null;closeSheet();toast(rows.length+' entries saved · '+P(sum(rows,r=>r.v),1));
 }
 
+
+/* ---------- push ---------- */
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function pushCard(){
+  if(!SB.vapid)return `<div class="small muted">Reminders aren’t set up on the server yet.</div>`;
+  if(isIOS&&!standalone)return `<div class="small muted">Open the app from your home screen icon to turn on reminders. iPhone only allows notifications there.</div>`;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window))return `<div class="small muted">This browser can’t show notifications.</div>`;
+  if(S.pushOn)return `<div class="small muted" style="margin-bottom:10px">On for this device. You’ll get a heads-up 3 days and 1 day before a bill is due, and on the day, around 9am.</div><button class="btn full" data-a="pushtest">Send a test</button>`;
+  return `<div class="small muted" style="margin-bottom:10px">Get a notification 3 days and 1 day before a bill is due, and on the day, around 9am. Turn it on once per device.</div><button class="btn pri full" data-a="pushon">Turn on reminders</button>`;
+}
+function vapidKey(b){const p='='.repeat((4-b.length%4)%4),r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))}
+async function checkPush(){try{if(!('serviceWorker' in navigator)||!('PushManager' in window))return;const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();S.pushOn=!!sub&&Notification.permission==='granted';if(S.view==='settings')render()}catch(e){}}
+async function sendTest(sub){
+  const {data}=await SB.c.auth.getSession();const tok=data&&data.session&&data.session.access_token;
+  const r=await fetch('/api/push-test',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({sub})});
+  if(!r.ok)throw new Error('test failed');
+}
+async function enablePush(){
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){toast('Notifications are blocked. Turn them on in iPhone Settings, Notifications, Finance.');return}
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vapidKey(SB.vapid)});
+    const j=sub.toJSON();
+    let id='';for(const ch of j.endpoint.slice(-48))id+=/[A-Za-z0-9_-]/.test(ch)?ch:'';
+    await S.db.doc('push/'+(id||uid('p'))).set({sub:j,device:(isIOS?'iPhone':'Browser'),at:new Date().toISOString()});
+    S.pushOn=true;render();
+    await sendTest(j);toast('Reminders are on');
+  }catch(e){toast('Couldn’t turn on reminders. Try again.')}
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.goto==='bills'&&S.state==='ok'){S.view='bills';closeSheet();render()}});
+window.addEventListener('hashchange',()=>{if(location.hash==='#bills'&&S.state==='ok'){S.view='bills';render()}});
+
 /* ---------- events ---------- */
 const A={
   go:b=>{S.view=b.dataset.v;window.scrollTo(0,0);render()},
@@ -757,6 +793,8 @@ const A={
   backup:()=>saveFile('finance-backup-'+today()+'.json',backupJson(),'application/json'),
   signout:async()=>{await SB.c.auth.signOut();SB.user=null;S.months={};S.cfg=clone(DEF);S.state='login';S.view='home';render()},
   retry:()=>location.reload(),
+  pushon:enablePush,
+  pushtest:async()=>{try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(!sub){S.pushOn=false;render();return}await sendTest(sub.toJSON());toast('Test sent')}catch(e){toast('Couldn’t send a test')}},
   setup:setupMonth,
   duedates:()=>{const ym=curYM(),list=(M(ym).bills||[]).filter(b=>!b.paid&&!b.due);if(!list.length){S.view='bills';render();return}S.form={kind:'due'};openSheet(`<h3>Add due dates<button class="x" data-a="close" aria-label="Close">×</button></h3><div class="small muted" style="margin-bottom:8px">${mLab(ym)}. Skip any you don’t know yet. Bills with a fixed amount keep this day every month.</div>${list.map(b=>`<div class="srow"><span class="nm">${esc(b.name)}<br><span class="small muted num">${P(b.amt)}</span></span><input class="fld" type="date" style="width:170px" data-id="${esc(b.id)}" min="${ym}-01" max="${ym}-${pad(lastDay(ym))}"></div>`).join('')}<div class="acts"><button class="btn pri" data-a="savedue">Save dates</button></div>`)},
   savedue:()=>{const vals=[...document.querySelectorAll('#sheet input[type=date]')].filter(i=>i.value).map(i=>[i.dataset.id,i.value]);if(!vals.length){closeSheet();return}saveMonth(curYM(),m=>vals.forEach(([id,d])=>{const b=m.bills.find(x=>x.id===id);if(b)b.due=d}));
@@ -802,6 +840,8 @@ async function startData(){
   const db=makeDb(SB.c);S.db=db;S.canScan=true;S.months={};
   db.doc('fin/config').onSnapshot(s=>{if(s.exists)S.cfg={...clone(DEF),...clone(s.data())}});
   db.collection('months').onSnapshot(s=>{S.months={};s.docs.forEach(d=>S.months[d.id]=clone(d.data()))});
+  if(location.hash==='#bills')S.view='bills';
+  checkPush();
   try{await db.loadAll();S.state='ok'}catch(e){S.state='nodb';S.err='Your data couldn’t load. '+((e&&(e.message||e.code))?'Details: '+(e.code?e.code+' ':'')+(e.message||''):'Check your internet and try again.')}
   render();
 }
@@ -809,6 +849,7 @@ async function startData(){
   try{
     const cfg=await fetch('/api/config').then(r=>r.json());
     if(!cfg.url||!cfg.anon)throw new Error('The app isn’t set up yet. Add the Supabase settings in Vercel.');
+    SB.vapid=cfg.vapid||'';
     SB.c=window.supabase.createClient(cfg.url,cfg.anon,{auth:{persistSession:true,autoRefreshToken:true}});
     await startData();
   }catch(e){S.state='nodb';S.err=e&&e.message||'';render()}
