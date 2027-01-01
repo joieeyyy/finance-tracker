@@ -444,13 +444,15 @@ function txSheet(){
   ${edit?'':`<div class="seg">${['expense','income','debt','savings'].map(k=>`<button class="${t===k?'on':''}" data-a="ttype" data-v="${k}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>`}
   <label class="amtin"><span>₱</span><input id="amt" inputmode="decimal" placeholder="0" value="${f.a??''}" aria-label="Amount"></label>
   ${chips}
-  ${t==='debt'&&!edit?`<span class="lbl">Payments</span><div class="seg" style="grid-template-columns:repeat(6,1fr);margin-bottom:8px">${[1,2,3,4,6,12].map(n=>`<button class="${(f.inst||1)===n?'on':''}" data-a="inst" data-v="${n}">${n===1?'Once':n+'x'}</button>`).join('')}</div>${(f.inst||1)>1?`<div class="seg s3" style="grid-template-columns:1fr 1fr;margin-bottom:6px"><button class="${f.imode!=='each'?'on':''}" data-a="imode" data-v="total">Amount is total</button><button class="${f.imode==='each'?'on':''}" data-a="imode" data-v="each">Amount is monthly</button></div><div class="small muted" id="instprev">${instPreview()}</div>`:''}`:''}
+  ${((t==='debt')||(t==='expense'&&f.split))&&!edit?`<span class="lbl">Payments</span><div class="seg" style="grid-template-columns:repeat(6,1fr);margin-bottom:8px">${[1,2,3,4,6,12].map(n=>`<button class="${(f.inst||1)===n?'on':''}" data-a="inst" data-v="${n}">${n===1?'Once':n+'x'}</button>`).join('')}</div>${(f.inst||1)>1?`<div class="seg s3" style="grid-template-columns:1fr 1fr;margin-bottom:6px"><button class="${f.imode!=='each'?'on':''}" data-a="imode" data-v="total">Amount is total</button><button class="${f.imode==='each'?'on':''}" data-a="imode" data-v="each">Amount is monthly</button></div><div class="small muted" id="instprev">${instPreview()}</div>`:''}${t==='expense'?`<div class="small muted" style="margin-top:6px">Each payment is logged as a ${f.c?esc(f.c):'category'} expense in its month, so it counts in that month’s budget.</div>`:''}`:''}
+  ${t==='expense'&&f.id&&(findTx(f.id)[1]||{}).pid?`<div class="small muted" style="margin-top:8px">Payment ${(findTx(f.id)[1]).pn} of ${(findTx(f.id)[1]).pt} in an installment plan.</div>`:''}
   ${t==='debt'&&f.bid&&(findBill(f.bid)[1]||{}).pid?`<div class="small muted" style="margin-top:8px">Payment ${(findBill(f.bid)[1]).pn} of ${(findBill(f.bid)[1]).pt} in an installment plan.</div>`:''}
-  <div class="two" style="margin-top:4px"><div><span class="lbl">${t==='debt'?((f.inst||1)>1?'First due date':'Due date'):'Date'}</span><input class="fld" type="date" id="dt" value="${f.d}"></div>${t!=='debt'?`<div><span class="lbl">Note</span><input class="fld" id="nt" placeholder="Optional" value="${esc(f.n||'')}"></div>`:'<div></div>'}</div>
+  <div class="two" style="margin-top:4px"><div><span class="lbl">${t==='debt'?((f.inst||1)>1?'First due date':'Due date'):(f.split&&(f.inst||1)>1?'First payment':'Date')}</span><input class="fld" type="date" id="dt" value="${f.d}"></div>${t!=='debt'?`<div><span class="lbl">Note</span><input class="fld" id="nt" placeholder="Optional" value="${esc(f.n||'')}"></div>`:'<div></div>'}</div>
   <div class="err" id="err"></div>
   <div class="acts">${edit?`<button class="btn danger" data-a="${f.bid?'delbill':'del'}">Delete</button>`:''}<button class="btn pri" data-a="savetx">Save</button></div>
   ${t==='debt'&&f.bid&&(findBill(f.bid)[1]||{}).pid?`<div style="text-align:center"><button class="linkbtn" data-a="delplan" style="color:var(--over)">Delete all unpaid payments in this plan</button></div>`:''}
-  ${!edit&&t==='expense'?`<div style="text-align:center"><button class="linkbtn" data-a="multi">Add several expenses at once</button><br><button class="linkbtn" data-a="toinst" style="padding-top:0">Paying in installments? Split it into monthly payments</button></div>`:''}`);
+  ${!edit&&t==='expense'?`<div style="text-align:center"><button class="linkbtn" data-a="multi">Add several expenses at once</button><br><button class="linkbtn" data-a="toinst" style="padding-top:0">${f.split?'Don’t split, log it once':'Paying in installments? Split it into monthly payments'}</button></div>`:''}
+  ${t==='expense'&&f.id&&(findTx(f.id)[1]||{}).pid?`<div style="text-align:center"><button class="linkbtn" data-a="deltxplan" style="color:var(--over)">Delete this and later payments in this plan</button></div>`:''}`);
 }
 const chip=(c,on)=>{const k=colOf(c);return `<button class="chip ${on?'on':''}" style="background:${k[0]};color:${k[1]};${on?'border-color:'+k[1]:''}" data-a="pick" data-c="${esc(c)}">${esc(c)}</button>`};
 function grab(){const f=S.form;if(!f)return;const g=id=>$(id)&&$(id).value;if($('amt'))f.a=g('amt');if($('dt'))f.d=g('dt');if($('nt'))f.n=g('nt');if($('nm'))f.c=g('nm');if($('ns'))f.nsv=g('ns');if($('nc'))f.ncv=g('nc')}
@@ -479,7 +481,14 @@ function saveTx(){
     saveMonth(ym,m=>{m.bills=m.bills||[];const ex=m.bills.find(b=>b.id===f.bid);if(ex)Object.assign(ex,{name:c,amt:a,due:f.d});else m.bills.push({id:uid('d'),k:'debt',name:c,amt:a,due:f.d,paid:false,paidAmt:null})});
     toast('Debt added to '+mLab(ym));closeSheet();return;
   }
+  if(f.t==='expense'&&!f.id&&f.split&&(f.inst||1)>1){
+    const n=f.inst,pl=instPlan(a,n,f.imode),pid=uid('p'),nm=(f.n||'').trim()||c;
+    const by={};for(let i=0;i<n;i++){const d=addD(f.d,i);(by[d.slice(0,7)]=by[d.slice(0,7)]||[]).push({id:uid('t'),t:'expense',d,c,a:pl[i],n:`${nm} (${i+1}/${n})`,pid,pn:i+1,pt:n})}
+    Object.entries(by).forEach(([k,list])=>saveMonth(k,m=>m.tx.push(...list)));
+    toast(n+' monthly payments added to '+c);closeSheet();return;
+  }
   const rec={id:f.id||uid('t'),t:f.t,d:f.d,c,a:Math.round(a*100)/100,n:(f.n||'').trim()};
+  if(f.id){const o=findTx(f.id)[1];if(o&&o.pid)Object.assign(rec,{pid:o.pid,pn:o.pn,pt:o.pt})}
   if(f.id){const [oy]=findTx(f.id);if(oy&&oy!==ym)saveMonth(oy,m=>m.tx=m.tx.filter(x=>x.id!==f.id))}
   saveMonth(ym,m=>{const i=m.tx.findIndex(x=>x.id===rec.id);if(i>=0)m.tx[i]=rec;else m.tx.push(rec)});
   toast((f.id?'Updated':'Saved')+' · '+P(a,1)+' '+c);closeSheet();
@@ -810,7 +819,8 @@ const A={
   pushtest:async()=>{try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(!sub){S.pushOn=false;render();return}await sendTest(sub.toJSON());toast('Test sent')}catch(e){toast('Couldn’t send a test')}},
   inst:b=>{grab();S.form.inst=+b.dataset.v;txSheet()},
   imode:b=>{grab();S.form.imode=b.dataset.v;txSheet()},
-  toinst:()=>{grab();const f=S.form,d=today();Object.assign(f,{t:'debt',c:(f.n||'').trim()||'',inst:3,imode:'total',d:addD(d,1)});txSheet()},
+  toinst:()=>{grab();const f=S.form;f.split=!f.split;if(f.split&&(f.inst||1)<2)f.inst=3;if(!f.imode)f.imode='total';txSheet()},
+  deltxplan:b=>{if(!S.confirmDel){S.confirmDel=true;b.textContent='Tap again to delete';return}const [,x]=findTx(S.form.id);if(!x||!x.pid)return;const pid=x.pid,from=x.d;let n=0;Object.keys(S.months).forEach(ym=>{const tx=S.months[ym].tx||[];const k=tx.filter(y=>y.pid===pid&&y.d>=from).length;if(k){n+=k;saveMonth(ym,m=>m.tx=m.tx.filter(y=>!(y.pid===pid&&y.d>=from)))}});closeSheet();toast(n+' payments deleted')},
   delplan:b=>{if(!S.confirmDel){S.confirmDel=true;b.textContent='Tap again to delete the remaining payments';return}const [,x]=findBill(S.form.bid);if(!x||!x.pid)return;const pid=x.pid;let n=0;Object.keys(S.months).forEach(ym=>{const bl=S.months[ym].bills||[];if(bl.some(y=>y.pid===pid&&!y.paid)){n+=bl.filter(y=>y.pid===pid&&!y.paid).length;saveMonth(ym,m=>m.bills=m.bills.filter(y=>!(y.pid===pid&&!y.paid)))}});closeSheet();toast(n+' payments deleted')},
   setup:setupMonth,
   duedates:()=>{const ym=curYM(),list=(M(ym).bills||[]).filter(b=>!b.paid&&!b.due);if(!list.length){S.view='bills';render();return}S.form={kind:'due'};openSheet(`<h3>Add due dates<button class="x" data-a="close" aria-label="Close">×</button></h3><div class="small muted" style="margin-bottom:8px">${mLab(ym)}. Skip any you don’t know yet. Bills with a fixed amount keep this day every month.</div>${list.map(b=>`<div class="srow"><span class="nm">${esc(b.name)}<br><span class="small muted num">${P(b.amt)}</span></span><input class="fld" type="date" style="width:170px" data-id="${esc(b.id)}" min="${ym}-01" max="${ym}-${pad(lastDay(ym))}"></div>`).join('')}<div class="acts"><button class="btn pri" data-a="savedue">Save dates</button></div>`)},
